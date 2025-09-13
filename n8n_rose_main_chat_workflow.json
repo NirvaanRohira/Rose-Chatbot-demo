@@ -1,0 +1,217 @@
+{
+  "name": "Rose Concierge Main Chat",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "chat",
+        "methods": ["POST"],
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {"name": "Access-Control-Allow-Origin", "value": "*"},
+              {"name": "Access-Control-Allow-Methods", "value": "POST, OPTIONS"},
+              {"name": "Access-Control-Allow-Headers", "value": "Content-Type"},
+              {"name": "Content-Type", "value": "application/json"}
+            ]
+          }
+        }
+      },
+      "id": "webhook_main",
+      "name": "Webhook - Main Chat",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Input normalization and session handling\nconst body = items[0].json || {};\nconst message = (body.message || '').toString().trim();\nconst session = body.session || {};\n\n// Extract potential budget from message\nconst budgetMatch = message.match(/(\\d[\\d,\\.]{2,})/);\nif (budgetMatch) {\n  session.budgetRaw = budgetMatch[1].replace(/[,]/g, '');\n  session.budget = parseInt(session.budgetRaw);\n}\n\n// Extract potential name from message\nconst namePatterns = [\n  /my name is ([a-zA-Z\\s]+)/i,\n  /i'm ([a-zA-Z\\s]+)/i,\n  /i am ([a-zA-Z\\s]+)/i,\n  /call me ([a-zA-Z\\s]+)/i\n];\nfor (const pattern of namePatterns) {\n  const match = message.match(pattern);\n  if (match) {\n    session.name = match[1].trim();\n    break;\n  }\n}\n\n// Extract potential contact info\nconst emailMatch = message.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/i);\nconst phoneMatch = message.match(/(\\+?\\d[\\d\\s\\-\\(\\)]{8,})/i);\n\nif (emailMatch) session.preferredContact = emailMatch[1];\nif (phoneMatch) session.preferredContact = phoneMatch[1];\n\nreturn [{\n  json: {\n    message: message,\n    session: session,\n    originalMessage: message.toLowerCase()\n  }\n}];"
+      },
+      "id": "normalize_input",
+      "name": "Normalize Input & Session",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Advanced intent classification\nconst text = (items[0].json.originalMessage || '').toLowerCase();\nconst session = items[0].json.session || {};\n\nlet intent = 'general';\nlet confidence = 0.5;\nlet subIntent = null;\n\n// Product browsing patterns\nif (/(show|find|see|browse|view|look|search).*(ring|necklace|earring|bracelet|jewelry|jewellery|diamond|gold|silver|pearl|emerald|sapphire|ruby)/i.test(text) ||\n    /(ring|necklace|earring|bracelet|jewelry|jewellery|diamond|gold|silver|pearl|emerald|sapphire|ruby).*(show|find|see|browse|view|look|search)/i.test(text) ||\n    /catalog|collection|pieces|fine.*jewelry/i.test(text)) {\n  intent = 'browse';\n  confidence = 0.9;\n  \n  // Sub-intents for browsing\n  if (/ring/i.test(text)) subIntent = 'rings';\n  else if (/necklace|pendant|chain/i.test(text)) subIntent = 'necklaces';\n  else if /(earring|stud|drop)/i.test(text)) subIntent = 'earrings';\n  else if /(bracelet|bangle)/i.test(text)) subIntent = 'bracelets';\n  else if /(diamond|precious)/i.test(text)) subIntent = 'fine';\n}\n\n// Appointment booking patterns\nelse if (/(book|schedule|appointment|visit|consultation|meeting)/i.test(text) ||\n         /(available|free|slot|time).*tomorrow|today|this week|next week/i.test(text)) {\n  intent = 'appointment';\n  confidence = 0.9;\n  \n  if /(today|now|urgent)/i.test(text)) subIntent = 'urgent';\n  else if /(tomorrow|next.*day)/i.test(text)) subIntent = 'tomorrow';\n  else if /(weekend|saturday|sunday)/i.test(text)) subIntent = 'weekend';\n}\n\n// Directions and location patterns\nelse if (/(direction|locate|address|map|where|how.*get|navigation|route)/i.test(text) ||\n         /(near|close|location|showroom|store|shop)/i.test(text)) {\n  intent = 'directions';\n  confidence = 0.9;\n}\n\n// FAQ patterns\nelse if (/(hour|time|open|close|policy|return|exchange|shipping|care|clean|material|warranty)/i.test(text) ||\n         /(what.*hour|when.*open|how.*care|how.*clean)/i.test(text)) {\n  intent = 'faq';\n  confidence = 0.8;\n  \n  if (/(hour|time|open|close)/i.test(text)) subIntent = 'hours';\n  else if (/(return|exchange|refund)/i.test(text)) subIntent = 'returns';\n  else if (/(shipping|delivery)/i.test(text)) subIntent = 'shipping';\n  else if (/(care|clean|maintain)/i.test(text)) subIntent = 'care';\n  else if (/(material|gold|diamond|gem)/i.test(text)) subIntent = 'materials';\n}\n\n// Human handoff patterns\nelse if (/(human|person|agent|consultant|speak.*someone|talk.*someone|representative)/i.test(text) ||\n         /(help.*person|escalate|manager|supervisor)/i.test(text) ||\n         /(whatsapp|call|phone|email)/i.test(text)) {\n  intent = 'handoff';\n  confidence = 0.9;\n  \n  if (/whatsapp/i.test(text)) subIntent = 'whatsapp';\n  else if (/(call|phone)/i.test(text)) subIntent = 'phone';\n  else if (/email/i.test(text)) subIntent = 'email';\n}\n\n// Greeting patterns\nelse if (/(hello|hi|hey|good morning|good afternoon|good evening|start|begin)/i.test(text)) {\n  intent = 'greeting';\n  confidence = 0.7;\n}\n\n// Budget-specific patterns\nif (/(budget|price|cost|afford|under|over|between).*\\d/i.test(text) || /\\d.*(budget|price|cost|lakh|thousand)/i.test(text)) {\n  if (intent === 'general') {\n    intent = 'browse';\n    confidence = 0.8;\n  }\n  subIntent = 'budget';\n}\n\nreturn [{\n  json: {\n    ...items[0].json,\n    intent: intent,\n    subIntent: subIntent,\n    confidence: confidence\n  }\n}];"
+      },
+      "id": "classify_intent",
+      "name": "Advanced Intent Classification",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "propertyName": "intent",
+        "dataType": "string",
+        "rules": {
+          "rules": [
+            {"operation": "equal", "value": "browse"},
+            {"operation": "equal", "value": "appointment"},
+            {"operation": "equal", "value": "directions"},
+            {"operation": "equal", "value": "faq"},
+            {"operation": "equal", "value": "handoff"},
+            {"operation": "equal", "value": "greeting"}
+          ]
+        },
+        "fallbackOutput": 6
+      },
+      "id": "route_intent",
+      "name": "Route by Intent",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Product browsing with advanced filtering\nconst query = items[0].json.originalMessage;\nconst session = items[0].json.session || {};\nconst subIntent = items[0].json.subIntent;\nconst budget = session.budget || null;\n\n// Mock catalog (in production, fetch from external API/database)\nconst catalog = [\n  {title: 'Classic Diamond Ring', price: 850000, image: 'https://picsum.photos/seed/rose-1/800/600', url: 'https://rose1981.com/', tags: ['ring', 'diamond', 'fine', 'classic'], category: 'rings'},\n  {title: 'Emerald Pendant Necklace', price: 420000, image: 'https://picsum.photos/seed/rose-2/800/600', url: 'https://rose1981.com/', tags: ['necklace', 'emerald', 'fine', 'green'], category: 'necklaces'},\n  {title: 'Sapphire Drop Earrings', price: 300000, image: 'https://picsum.photos/seed/rose-3/800/600', url: 'https://rose1981.com/', tags: ['earrings', 'sapphire', 'fine', 'blue'], category: 'earrings'},\n  {title: 'Rose Gold Bracelet', price: 150000, image: 'https://picsum.photos/seed/rose-4/800/600', url: 'https://rose1981.com/', tags: ['bracelet', 'rose gold', 'delicate'], category: 'bracelets'},\n  {title: 'Pearl String Necklace', price: 200000, image: 'https://picsum.photos/seed/rose-5/800/600', url: 'https://rose1981.com/', tags: ['necklace', 'pearl', 'classic', 'white'], category: 'necklaces'},\n  {title: 'Minimal Gold Band', price: 60000, image: 'https://picsum.photos/seed/rose-6/800/600', url: 'https://rose1981.com/', tags: ['ring', 'gold', 'minimal', 'simple'], category: 'rings'},\n  {title: 'Diamond Stud Earrings', price: 180000, image: 'https://picsum.photos/seed/rose-7/800/600', url: 'https://rose1981.com/', tags: ['earrings', 'diamond', 'stud', 'classic'], category: 'earrings'},\n  {title: 'Ruby Cocktail Ring', price: 500000, image: 'https://picsum.photos/seed/rose-8/800/600', url: 'https://rose1981.com/', tags: ['ring', 'ruby', 'cocktail', 'statement'], category: 'rings'},\n  {title: 'Tennis Bracelet', price: 320000, image: 'https://picsum.photos/seed/rose-9/800/600', url: 'https://rose1981.com/', tags: ['bracelet', 'diamond', 'tennis', 'classic'], category: 'bracelets'},\n  {title: 'Art Deco Pendant', price: 280000, image: 'https://picsum.photos/seed/rose-10/800/600', url: 'https://rose1981.com/', tags: ['necklace', 'pendant', 'art deco', 'vintage'], category: 'necklaces'}\n];\n\nlet filtered = [...catalog];\n\n// Filter by sub-intent (category)\nif (subIntent && subIntent !== 'budget' && subIntent !== 'fine') {\n  filtered = filtered.filter(p => p.category === subIntent);\n}\n\n// Filter by keywords in query\nconst keywords = query.split(/\\s+/).filter(word => word.length > 2);\nif (keywords.length > 0) {\n  filtered = filtered.filter(product => {\n    const searchText = `${product.title} ${product.tags.join(' ')}`.toLowerCase();\n    return keywords.some(keyword => searchText.includes(keyword.toLowerCase()));\n  });\n}\n\n// Filter by budget if specified\nif (budget && budget > 0) {\n  filtered = filtered.filter(p => p.price <= budget);\n}\n\n// If no matches, show popular items\nif (filtered.length === 0) {\n  filtered = catalog.slice(0, 4);\n}\n\n// Limit to max 6 items for display\nfiltered = filtered.slice(0, 6);\n\n// Format for frontend\nconst cards = filtered.map(p => ({\n  title: p.title,\n  price: `₹ ${p.price.toLocaleString('en-IN')}`,\n  image: p.image,\n  url: p.url\n}));\n\n// Generate contextual reply\nlet reply;\nif (budget && budget > 0) {\n  reply = `Here are beautiful pieces within your budget of ₹ ${budget.toLocaleString('en-IN')}:`;\n} else if (subIntent === 'rings') {\n  reply = \"Here are our exquisite rings:\";\n} else if (subIntent === 'necklaces') {\n  reply = \"Here are our stunning necklaces:\";\n} else if (subIntent === 'earrings') {\n  reply = \"Here are our elegant earrings:\";\n} else if (subIntent === 'bracelets') {\n  reply = \"Here are our graceful bracelets:\";\n} else {\n  reply = cards.length > 0 ? \"Here are some pieces you might love:\" : \"Let me show you some of our favorites:\";\n}\n\nreturn [{\n  json: {\n    reply: reply,\n    cards: cards,\n    quickReplies: [\n      \"Book appointment\",\n      \"Get directions\", \n      \"Store info\",\n      \"See more jewelry\"\n    ],\n    sessionUpdate: {\n      intent: 'browse',\n      lastCategory: subIntent,\n      viewedProducts: cards.length\n    }\n  }\n}];"
+      },
+      "id": "handle_browse",
+      "name": "Handle Product Browse",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 100]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Appointment booking with progressive data collection\nconst session = items[0].json.session || {};\nconst message = items[0].json.originalMessage;\nconst subIntent = items[0].json.subIntent;\n\n// Check what information we still need\nconst missingInfo = [];\nif (!session.name) missingInfo.push('your name');\nif (!session.preferredContact) missingInfo.push('your phone or email');\n\n// Generate appropriate response based on stage\nlet reply;\nlet quickReplies = [];\nlet sessionUpdate = { intent: 'appointment' };\n\nif (missingInfo.length > 0) {\n  reply = `I'd love to help you schedule a private appointment! May I please have ${missingInfo.join(' and ')}?`;\n  quickReplies = [\n    \"Tomorrow 4 PM\",\n    \"This weekend\",\n    \"Next week\",\n    \"Call me instead\"\n  ];\n} else {\n  // All info collected\n  if (subIntent === 'urgent' || /today|now|urgent/i.test(message)) {\n    reply = `Thank you ${session.name}! I'll check for any urgent appointments today and have our consultant reach out to you within the hour at ${session.preferredContact}.`;\n  } else if (subIntent === 'tomorrow') {\n    reply = `Perfect ${session.name}! I'll arrange an appointment for tomorrow and confirm the exact time with you at ${session.preferredContact}.`;\n  } else if (subIntent === 'weekend') {\n    reply = `Wonderful ${session.name}! I'll schedule a weekend appointment and send you the details at ${session.preferredContact}.`;\n  } else {\n    reply = `Thank you ${session.name}! A consultant will contact you within 24 hours at ${session.preferredContact} to confirm your appointment details.`;\n  }\n  \n  quickReplies = [\n    \"Show jewelry\",\n    \"Get directions\",\n    \"Anything else?\"\n  ];\n  \n  sessionUpdate.appointmentRequested = true;\n  sessionUpdate.appointmentType = subIntent || 'general';\n}\n\nreturn [{\n  json: {\n    reply: reply,\n    quickReplies: quickReplies,\n    sessionUpdate: sessionUpdate\n  }\n}];"
+      },
+      "id": "handle_appointment",
+      "name": "Handle Appointment Booking",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 200]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Directions with smart location handling\nconst session = items[0].json.session || {};\nconst hasLocation = session.location && session.location.lat && session.location.lng;\n\n// Rose showroom details (replace with actual coordinates)\nconst showroomName = \"Rose Showroom\";\nconst showroomAddress = \"Rose Showroom, Mumbai\";\n\nlet reply;\nlet ctas = [];\nlet quickReplies = [\n  \"Book appointment\",\n  \"Show jewelry\",\n  \"Store info\"\n];\n\nif (hasLocation) {\n  // User has shared location - provide direct navigation\n  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(showroomAddress)}&origin=${session.location.lat},${session.location.lng}`;\n  reply = \"Here are the directions from your location to our showroom:\";\n  ctas.push({\n    label: \"Open in Google Maps\",\n    url: mapsUrl\n  });\n} else {\n  // No location - provide general directions\n  const searchUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(showroomAddress)}`;\n  reply = \"Here's our showroom location. Allow location access for personalized directions, or share your area:\";\n  ctas.push({\n    label: \"View on Google Maps\", \n    url: searchUrl\n  });\n  quickReplies.unshift(\"Share my location\");\n}\n\n// Add address and timing info\nreply += \"\\n\\nRose Showroom\\nTue–Sun, 11:00 AM – 7:00 PM\\nClosed Mondays\";\n\nreturn [{\n  json: {\n    reply: reply,\n    ctas: ctas,\n    quickReplies: quickReplies,\n    sessionUpdate: {\n      intent: 'directions',\n      locationShared: hasLocation\n    }\n  }\n}];"
+      },
+      "id": "handle_directions",
+      "name": "Handle Directions",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// FAQ handling with knowledge base\nconst query = items[0].json.originalMessage;\nconst subIntent = items[0].json.subIntent;\n\nlet reply;\nlet quickReplies = [\n  \"Show jewelry\", \n  \"Book appointment\", \n  \"Get directions\"\n];\n\n// Handle specific FAQ categories\nif (subIntent === 'hours' || /hour|time|open|close/i.test(query)) {\n  reply = \"**Showroom Hours:**\\nTue–Sun: 11:00 AM – 7:00 PM\\nClosed: Mondays and public holidays\";\n  quickReplies.unshift(\"Book appointment\");\n} else if (subIntent === 'returns' || /return|exchange|refund/i.test(query)) {\n  reply = \"**Returns & Exchanges:**\\n• Returns within 7 days for unworn items\\n• Original packaging required\\n• Custom orders are final sale\\n• Exchanges subject to availability\";\n} else if (subIntent === 'shipping' || /shipping|delivery/i.test(query)) {\n  reply = \"**Shipping & Delivery:**\\n• Domestic: 3-7 business days\\n• International shipping available\\n• Secure, insured packaging\\n• Track your order via SMS/email\";\n} else if (subIntent === 'care' || /care|clean|maintain/i.test(query)) {\n  reply = \"**Jewelry Care:**\\n• Avoid harsh chemicals and perfumes\\n• Store pieces individually in soft pouches\\n• Professional cleaning recommended annually\\n• Remove before swimming or exercising\";\n} else if (subIntent === 'materials' || /material|gold|diamond|gem/i.test(query)) {\n  reply = \"**Our Materials:**\\n• Solid 14K, 18K, and 22K gold\\n• Platinum available\\n• Natural and lab-grown diamonds\\n• Certified precious gemstones\\n• All pieces hallmarked\";\n} else if (/warranty|guarantee/i.test(query)) {\n  reply = \"**Warranty:**\\n• Lifetime craftsmanship guarantee\\n• 1-year manufacturing warranty\\n• Free resizing within 6 months\\n• Repair services available\";\n} else if (/custom|bespoke|design/i.test(query)) {\n  reply = \"**Custom Design:**\\n• Bespoke jewelry consultations\\n• 3D design previews\\n• 4-6 weeks creation time\\n• Collaborative design process\";\n  quickReplies.unshift(\"Book consultation\");\n} else if (/payment|price|cost/i.test(query)) {\n  reply = \"**Payment Options:**\\n• Cash, cards, and UPI accepted\\n• EMI options available\\n• Gold exchange programs\\n• Flexible payment plans for custom orders\";\n} else {\n  // General FAQ fallback\n  reply = \"I can help with information about:\\n\\n• Store hours and location\\n• Returns and exchanges\\n• Shipping and delivery\\n• Jewelry care tips\\n• Materials and warranties\\n• Custom design services\\n\\nWhat would you like to know more about?\";\n  quickReplies = [\n    \"Store hours\",\n    \"Returns policy\", \n    \"Jewelry care\",\n    \"Custom design\"\n  ];\n}\n\nreturn [{\n  json: {\n    reply: reply,\n    quickReplies: quickReplies,\n    sessionUpdate: {\n      intent: 'faq',\n      faqCategory: subIntent || 'general'\n    }\n  }\n}];"
+      },
+      "id": "handle_faq",
+      "name": "Handle FAQ",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Keep conversation within chatbot - no external handoff\nconst session = items[0].json.session || {};\nconst greeting = session.name ? `${session.name}, ` : '';\n\nconst reply = `${greeting}I'm here to help you with everything! I can show you our jewelry collection, help book appointments, provide store information, and answer any questions about our pieces and policies. What would you like to explore?`;\n\nconst quickReplies = [\n  \"Browse jewelry\",\n  \"Book appointment\", \n  \"Store policies\",\n  \"Get directions\"\n];\n\nreturn [{\n  json: {\n    reply: reply,\n    quickReplies: quickReplies,\n    sessionUpdate: {\n      intent: 'help',\n      offeredAssistance: true\n    }\n  }\n}];"
+      },
+      "id": "handle_handoff",
+      "name": "Handle Help Request",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 500]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Greeting and welcome flow\nconst session = items[0].json.session || {};\nconst message = items[0].json.originalMessage;\n\n// Personalize greeting if we have their name\nlet reply;\nif (session.name) {\n  reply = `Welcome back, ${session.name}! How can I assist you with our jewelry collection today?`;\n} else {\n  // Determine time-appropriate greeting\n  const hour = new Date().getHours();\n  let timeGreeting;\n  if (hour < 12) timeGreeting = 'Good morning';\n  else if (hour < 17) timeGreeting = 'Good afternoon';\n  else timeGreeting = 'Good evening';\n  \n  reply = `${timeGreeting}! Welcome to Rose. I'm here to help you explore our exquisite jewelry collection, book appointments, or answer any questions.`;\n}\n\nconst quickReplies = [\n  \"Show fine jewelry\",\n  \"Book appointment\", \n  \"Get directions\",\n  \"Store hours\"\n];\n\nreturn [{\n  json: {\n    reply: reply,\n    quickReplies: quickReplies,\n    sessionUpdate: {\n      intent: 'greeting',\n      greeted: true\n    }\n  }\n}];"
+      },
+      "id": "handle_greeting",
+      "name": "Handle Greeting",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 600]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Fallback handler for unrecognized intents\nconst message = items[0].json.message;\nconst session = items[0].json.session || {};\n\n// Try to be helpful based on keywords\nlet reply = \"I'd be happy to help! \";\nconst lowerMessage = message.toLowerCase();\n\nif (/price|cost|budget|expensive|cheap/i.test(lowerMessage)) {\n  reply += \"Are you looking to browse jewelry within a specific budget? I can show you beautiful pieces in various price ranges.\";\n} else if (/gift|surprise|anniversary|birthday|wedding/i.test(lowerMessage)) {\n  reply += \"Looking for a special gift? I can help you find the perfect piece for any occasion.\";\n} else if (/size|fit|measurement/i.test(lowerMessage)) {\n  reply += \"For sizing questions, I'd recommend speaking with our consultant who can provide expert fitting advice.\";\n} else {\n  reply += \"I can help you explore our jewelry collection, schedule an appointment, get directions to our showroom, or answer questions about our policies.\";\n}\n\nconst quickReplies = [\n  \"Browse jewelry\",\n  \"Book appointment\",\n  \"Store info\",\n  \"Get directions\"\n];\n\nreturn [{\n  json: {\n    reply: reply,\n    quickReplies: quickReplies,\n    sessionUpdate: {\n      intent: 'general',\n      needsHelp: true\n    }\n  }\n}];"
+      },
+      "id": "handle_fallback",
+      "name": "Handle Fallback",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1000, 700]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Merge all responses and prepare final output\nconst response = items[0].json;\n\n// Ensure we have the required response structure\nconst finalResponse = {\n  reply: response.reply || \"Thank you for contacting Rose. How can I help you?\",\n  cards: response.cards || [],\n  quickReplies: response.quickReplies || [\"Show jewelry\", \"Book appointment\", \"Get directions\"],\n  ctas: response.ctas || [],\n  sessionUpdate: response.sessionUpdate || {},\n  error: null\n};\n\n// Add timestamp to session\nfinalResponse.sessionUpdate.lastInteraction = new Date().toISOString();\n\nreturn [{ json: finalResponse }];"
+      },
+      "id": "merge_response",
+      "name": "Merge Response",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1200, 400]
+    },
+    {
+      "parameters": {
+        "respond": true,
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {"name": "Access-Control-Allow-Origin", "value": "*"},
+              {"name": "Access-Control-Allow-Methods", "value": "POST, OPTIONS"},
+              {"name": "Access-Control-Allow-Headers", "value": "Content-Type"},
+              {"name": "Content-Type", "value": "application/json"},
+              {"name": "Cache-Control", "value": "no-store"}
+            ]
+          }
+        }
+      },
+      "id": "respond_webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1400, 400]
+    }
+  ],
+  "connections": {
+    "webhook_main": {
+      "main": [[{"node": "normalize_input", "type": "main", "index": 0}]]
+    },
+    "normalize_input": {
+      "main": [[{"node": "classify_intent", "type": "main", "index": 0}]]
+    },
+    "classify_intent": {
+      "main": [[{"node": "route_intent", "type": "main", "index": 0}]]
+    },
+    "route_intent": {
+      "main": [
+        [{"node": "handle_browse", "type": "main", "index": 0}],
+        [{"node": "handle_appointment", "type": "main", "index": 0}],
+        [{"node": "handle_directions", "type": "main", "index": 0}],
+        [{"node": "handle_faq", "type": "main", "index": 0}],
+        [{"node": "handle_handoff", "type": "main", "index": 0}],
+        [{"node": "handle_greeting", "type": "main", "index": 0}],
+        [{"node": "handle_fallback", "type": "main", "index": 0}]
+      ]
+    },
+    "handle_browse": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_appointment": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_directions": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_faq": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_handoff": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_greeting": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "handle_fallback": {
+      "main": [[{"node": "merge_response", "type": "main", "index": 0}]]
+    },
+    "merge_response": {
+      "main": [[{"node": "respond_webhook", "type": "main", "index": 0}]]
+    }
+  },
+  "tags": ["chatbot", "jewelry", "rose", "ecommerce"]
+}

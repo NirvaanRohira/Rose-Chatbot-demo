@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Classic Diamond Ring",
+    "price": "₹ 850,000",
+    "image": "https://picsum.photos/seed/rose-1/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["ring", "diamond", "fine", "under1000000"]
+  },
+  {
+    "title": "Emerald Pendant",
+    "price": "₹ 420,000",
+    "image": "https://picsum.photos/seed/rose-2/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["necklace", "emerald", "fine"]
+  },
+  {
+    "title": "Sapphire Earrings",
+    "price": "₹ 300,000",
+    "image": "https://picsum.photos/seed/rose-3/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["earrings", "sapphire", "fine", "under500000"]
+  },
+  {
+    "title": "Rose Gold Bracelet",
+    "price": "₹ 150,000",
+    "image": "https://picsum.photos/seed/rose-4/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["bracelet", "rose gold", "under200000"]
+  },
+  {
+    "title": "Pearl Necklace",
+    "price": "₹ 200,000",
+    "image": "https://picsum.photos/seed/rose-5/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["necklace", "pearl", "classic"]
+  },
+  {
+    "title": "Minimal Gold Band",
+    "price": "₹ 60,000",
+    "image": "https://picsum.photos/seed/rose-6/800/600",
+    "url": "https://rose1981.com/",
+    "tags": ["ring", "gold", "under100000"]
+  }
+]
